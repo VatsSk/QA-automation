@@ -244,4 +244,51 @@ class FlowVariableResolutionTest {
         assertEquals("Token=" + generatedToken, field1);
         assertEquals("Verify " + generatedToken + " here", field2);
     }
+
+    // ── Locator / Selector resolution ──────────────────────────────────────────
+
+    @Test
+    @DisplayName("resolveLocator resolves #variable in XPath with normalize-space and double quotes")
+    void resolveLocator_xpathWithQuotes_resolvesVariable() {
+        Map<String, String> runtime = Map.of("custGeo", "custGeo_938472");
+        String xpath = "//span[contains(@class,'geoFence-card-name') and normalize-space()=\"#custGeo\"]";
+        String resolved = service.resolveLocator(xpath, runtime);
+        assertEquals("//span[contains(@class,'geoFence-card-name') and normalize-space()=\"custGeo_938472\"]", resolved);
+    }
+
+    @Test
+    @DisplayName("resolveLocator resolves #variable in XPath with single quotes")
+    void resolveLocator_xpathWithSingleQuotes_resolvesVariable() {
+        Map<String, String> runtime = Map.of("custGeo", "custGeo_938472");
+        String xpath = "//span[text()='#custGeo']";
+        String resolved = service.resolveLocator(xpath, runtime);
+        assertEquals("//span[text()='custGeo_938472']", resolved);
+    }
+
+    @Test
+    @DisplayName("resolveLocator does not rewrite standard CSS ID selectors even if variable name matches")
+    void resolveLocator_cssIdSelector_remainsUnresolved() {
+        Map<String, String> runtime = Map.of("email", "alice@example.com", "submit", "btn123");
+        assertEquals("#email", service.resolveLocator("#email", runtime));
+        assertEquals("#email .form-control", service.resolveLocator("#email .form-control", runtime));
+        assertEquals("button#submit", service.resolveLocator("button#submit", runtime));
+    }
+
+    @Test
+    @DisplayName("resolveLocator resolves #variable inside quoted CSS attribute selectors")
+    void resolveLocator_cssWithQuotedAttribute_resolvesVariableInsideQuotes() {
+        Map<String, String> runtime = Map.of("custGeo", "geo_123");
+        String selector = "input[data-name=\"#custGeo\"]";
+        String resolved = service.resolveLocator(selector, runtime);
+        assertEquals("input[data-name=\"geo_123\"]", resolved);
+    }
+
+    @Test
+    @DisplayName("resolveLocator returns original selector if null, blank, or has no variables")
+    void resolveLocator_nullOrBlankOrNoVariables_returnsOriginal() {
+        Map<String, String> runtime = Map.of("custGeo", "geo_123");
+        assertNull(service.resolveLocator(null, runtime));
+        assertEquals(".card-title", service.resolveLocator(".card-title", runtime));
+        assertEquals("//div[@id='staticId']", service.resolveLocator("//div[@id='staticId']", runtime));
+    }
 }

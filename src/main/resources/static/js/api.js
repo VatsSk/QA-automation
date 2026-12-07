@@ -63,6 +63,7 @@ export const auth = {
 
 // ── Users ──────────────────────────────────────────────────────────────────
 export const users = {
+    create: (data) => request('POST', '/api/users', data),
     getExtensionId: (username) => request('GET', `/api/users/${username}/extension`),
     updateExtensionId: (username, extensionId) => request('PUT', `/api/users/${username}/extension`, { extensionId }),
 };

@@ -1,8 +1,13 @@
 package com.testingautomation.testautomation.controllers.userController;
 
+import com.testingautomation.testautomation.dto.requestDto.CreateUserRequest;
+import com.testingautomation.testautomation.dto.responseDto.UserResponse;
 import com.testingautomation.testautomation.entities.User;
+import com.testingautomation.testautomation.globalException.GlobalExceptionHandler;
 import com.testingautomation.testautomation.repositories.userRepos.UserRepository;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import java.util.Map;
@@ -13,6 +18,33 @@ import java.util.Map;
 public class UserController {
 
     private final UserRepository userRepository;
+
+    @PostMapping
+    public ResponseEntity<UserResponse> createUser(@Valid @RequestBody CreateUserRequest request) {
+        String username = request.getUsername().trim();
+        if (userRepository.existsByUsername(username)) {
+            throw new GlobalExceptionHandler.BadRequestException("Username already exists: " + username);
+        }
+
+        String role = (request.getRole() != null && !request.getRole().isBlank())
+                ? request.getRole().trim()
+                : "USER";
+        String extensionId = (request.getExtensionId() != null && !request.getExtensionId().isBlank())
+                ? request.getExtensionId().trim()
+                : null;
+        boolean enabled = request.getEnabled() == null || request.getEnabled();
+
+        User user = User.builder()
+                .username(username)
+                .password(request.getPassword())
+                .role(role)
+                .extensionId(extensionId)
+                .enabled(enabled)
+                .build();
+
+        User saved = userRepository.save(user);
+        return ResponseEntity.status(HttpStatus.CREATED).body(UserResponse.from(saved));
+    }
 
     @GetMapping("/{username}/extension")
     public ResponseEntity<Map<String, String>> getExtensionId(@PathVariable String username) {

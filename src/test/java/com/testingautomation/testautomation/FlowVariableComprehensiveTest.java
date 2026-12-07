@@ -458,6 +458,39 @@ public class FlowVariableComprehensiveTest {
         assertEquals(runtime.get("email"), executed.getValue());
     }
 
+    // ── Scenario 15b: Dynamic XPath locators are resolved with runtime variables ────
+    @Test
+    @DisplayName("Scenario 15b: Dynamic XPath selectors in step locator fields are resolved with runtime variables")
+    void scenario15b_xpathSelectorsResolvedWithRuntimeVariables() {
+        Flow flow = new Flow();
+        flow.setId("flow_xpath_selector_test");
+        flow.setVersion(1);
+        flow.setDefaultWait(100);
+        Map<String, FlowVariableDefinition> vars = new HashMap<>();
+        vars.put("custGeo", new FlowVariableDefinition(VariableType.STRING, 10, VariableCharset.ALPHANUMERIC, "GEO_", null));
+        flow.setVariables(vars);
+
+        FlowExecutionContext context = new FlowExecutionContext(webDriver, flow.getId());
+        Map<String, String> runtime = Map.of("custGeo", "GEO_1234567890");
+        context.setRuntimeVariables(runtime);
+
+        FlowStep step = new FlowStep();
+        step.setStepOrder(1);
+        step.setName("Click Dynamic Card");
+        step.setActionType(ActionType.CLICK);
+        step.setSelector("//span[contains(@class,'geoFence-card-name') and normalize-space()=\"#custGeo\"]");
+
+        flowExecutionService.executeStep(context, step, flow);
+
+        ArgumentCaptor<FlowStep> captor = ArgumentCaptor.forClass(FlowStep.class);
+        verify(actionHandlerService).handleClick(eq(webDriver), eq(webElement), captor.capture());
+
+        FlowStep executed = captor.getValue();
+        assertEquals("//span[contains(@class,'geoFence-card-name') and normalize-space()=\"GEO_1234567890\"]",
+                executed.getSelector(),
+                "Dynamic XPath locator should have #custGeo resolved to runtime variable value");
+    }
+
     // ── Scenario 16: Embedded references are substituted correctly ───────────────
     @Test
     @DisplayName("Scenario 16: Embedded references within surrounding text are correctly substituted")

@@ -288,4 +288,52 @@ public class FlowVariableService {
         m.appendTail(sb);
         return sb.toString();
     }
+
+    private static final Pattern QUOTED_STRING_PATTERN = Pattern.compile("([\"'])(.*?)\\1");
+
+    /**
+     * Resolves variable references in locators/selectors safely.
+     * <ul>
+     *   <li>XPath: safely resolves all matching {@code #variableName} references because
+     *       XPath never uses '#' as an element ID selector.</li>
+     *   <li>CSS selectors: only resolves {@code #variableName} references that appear inside
+     *       quotes (e.g., attribute values like {@code [data-name="#myVar"]}), leaving standard
+     *       CSS ID selectors like {@code #email} or {@code #submit} completely untouched.</li>
+     * </ul>
+     *
+     * @param selector      the locator string
+     * @param runtimeValues map of variable name → generated value
+     * @return the resolved locator string
+     */
+    public String resolveLocator(String selector, Map<String, String> runtimeValues) {
+        if (selector == null || !selector.contains("#") || runtimeValues == null || runtimeValues.isEmpty()) {
+            return selector;
+        }
+
+        String trimmed = selector.trim();
+        boolean isXPath = trimmed.startsWith("/")
+                || trimmed.startsWith("(")
+                || trimmed.startsWith("./")
+                || trimmed.toLowerCase().startsWith("xpath=")
+                || trimmed.toLowerCase().startsWith("xpath:")
+                || trimmed.contains("::")
+                || trimmed.contains("normalize-space(")
+                || trimmed.contains("text()");
+
+        if (isXPath) {
+            return resolveValue(selector, runtimeValues);
+        }
+
+        // For CSS selectors, only resolve #variableName inside quoted strings (e.g. [title="#var"])
+        java.util.regex.Matcher m = QUOTED_STRING_PATTERN.matcher(selector);
+        StringBuffer sb = new StringBuffer();
+        while (m.find()) {
+            String quote = m.group(1);
+            String innerContent = m.group(2);
+            String resolvedContent = resolveValue(innerContent, runtimeValues);
+            m.appendReplacement(sb, java.util.regex.Matcher.quoteReplacement(quote + resolvedContent + quote));
+        }
+        m.appendTail(sb);
+        return sb.toString();
+    }
 }

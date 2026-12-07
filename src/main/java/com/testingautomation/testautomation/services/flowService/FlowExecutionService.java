@@ -179,9 +179,9 @@ public class FlowExecutionService {
     // ── Private helpers ───────────────────────────────────────────────────────
 
     /**
-     * Creates a transient execution copy of a FlowStep with data-bearing fields resolved.
+     * Creates a transient execution copy of a FlowStep with data-bearing fields and dynamic locators resolved.
      * The original step remains untouched so MongoDB does not persist generated values.
-     * Locator (selector) is NEVER resolved.
+     * Standard CSS ID selectors are preserved safely by resolveLocator.
      */
     private FlowStep copyForExecution(FlowStep original, Map<String, String> runtimeVars) {
         FlowStep copy = new FlowStep();
@@ -191,7 +191,6 @@ public class FlowExecutionService {
         copy.setDescription(original.getDescription());
         copy.setActionType(original.getActionType());
         copy.setVerificationType(original.getVerificationType());
-        copy.setSelector(original.getSelector()); // NEVER resolved
         copy.setAttribute(original.getAttribute());
         copy.setTextSource(original.getTextSource());
         copy.setOverrideWait(original.getOverrideWait());
@@ -207,13 +206,15 @@ public class FlowExecutionService {
         copy.setTriggeringElement(original.getTriggeringElement());
         copy.setPageReadyTimeoutMs(original.getPageReadyTimeoutMs());
 
-        // Resolve data-bearing fields only
+        // Resolve data-bearing fields and dynamic locators
         if (runtimeVars != null && !runtimeVars.isEmpty()) {
+            copy.setSelector(flowVariableService.resolveLocator(original.getSelector(), runtimeVars));
             copy.setValue(flowVariableService.resolveValue(original.getValue(), runtimeVars));
             copy.setExpectedValue(flowVariableService.resolveValue(original.getExpectedValue(), runtimeVars));
             copy.setUrl(flowVariableService.resolveValue(original.getUrl(), runtimeVars));
             copy.setMessage(flowVariableService.resolveValue(original.getMessage(), runtimeVars));
         } else {
+            copy.setSelector(original.getSelector());
             copy.setValue(original.getValue());
             copy.setExpectedValue(original.getExpectedValue());
             copy.setUrl(original.getUrl());
