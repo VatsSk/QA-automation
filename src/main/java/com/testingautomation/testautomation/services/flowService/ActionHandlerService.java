@@ -20,6 +20,7 @@ import org.springframework.stereotype.Service;
 
 import java.io.File;
 import java.time.Duration;
+import java.util.Map;
 
 @Service
 @AllArgsConstructor
@@ -596,49 +597,7 @@ public class ActionHandlerService {
             }
 
             case TOOLTIP: {
-                if (element == null) {
-                    throw new GlobalExceptionHandler.FlowExecutionException(step.getStepOrder(),step.getName(),step.getActionType(),"TOOLTIP verification failed","TOOLTIP verification failed: element is null. Selector: " + step.getSelector(),null);
-                }
-                String[] tooltipAttrs = {"title", "data-tooltip", "aria-label", "data-original-title"};
-                String titleAttr = ""
-                        ;
-                for (String attr : tooltipAttrs) {
-                    titleAttr = element.getAttribute(attr);
-                    logger.info("TOOLTIP verification. {}: [{}], Actual: [{}]", attr, expected, titleAttr);
-                    if (titleAttr != null && !titleAttr.trim().isEmpty()) {
-                        break;
-                    }
-                }
-
-                // If not found on the element, try its parent
-                if (titleAttr == null || titleAttr.trim().isEmpty()) {
-                    try {
-                        WebElement parent = element.findElement(org.openqa.selenium.By.xpath(".."));
-                        if (parent != null) {
-                            logger.info("TOOLTIP verification. Checking parent element for tooltip.");
-                            for (String attr : tooltipAttrs) {
-                                titleAttr = parent.getAttribute(attr);
-                                logger.info("TOOLTIP verification parent. {}: [{}], Actual: [{}]", attr, expected, titleAttr);
-                                if (titleAttr != null && !titleAttr.trim().isEmpty()) {
-                                    break;
-                                }
-                            }
-                        }
-                    } catch (Exception e) {
-                        // ignore if parent doesn't exist
-                    }
-                }
-
-                if (titleAttr == null) titleAttr = "";
-
-                String expectedTitle = expected != null ? expected.trim() : "";
-
-                logger.info("TOOLTIP verification. Expected: [{}], Actual: [{}]", expectedTitle, titleAttr);
-
-                if (!titleAttr.trim().equals(expectedTitle)) {
-                    throw new GlobalExceptionHandler.FlowExecutionException(step.getStepOrder(),step.getName(),step.getActionType(),"TOOLTIP verification failed",String.format("TOOLTIP verification failed: expected [%s] but found [%s]. Selector: %s", expectedTitle, titleAttr, step.getSelector()),null);
-                }
-                logger.info("TOOLTIP verification passed. Value: [{}]", titleAttr);
+                handleTooltipVerification(driver, element, step, waitTime, expected);
                 break;
             }
 
@@ -920,6 +879,148 @@ public class ActionHandlerService {
         } catch (Exception e) {
             logger.warn("smartScrollIntoView ancestor walk failed: {}", e.getMessage());
         }
+    }
+
+    private void handleTooltipVerification(WebDriver driver, WebElement element, FlowStep step, int waitTime, String expected) {
+        String triggerSelector = extractTriggeringSelector(step.getTriggeringElement());
+        String tooltipSelector = step.getSelector() != null ? step.getSelector().trim() : "";
+
+        if (triggerSelector != null && !triggerSelector.isEmpty()) {
+            WebElement triggerEl;
+            try {
+                triggerEl = verificationService.findBestElement(driver, triggerSelector, Duration.ofMillis(waitTime));
+            } catch (Exception e) {
+                throw new GlobalExceptionHandler.FlowExecutionException(
+                        step.getStepOrder(), step.getName(), step.getActionType(),
+                        "TOOLTIP verification failed",
+                        "TOOLTIP verification failed: unable to find triggeringElement [" + triggerSelector + "]", e);
+            }
+            smartScrollIntoView(driver, triggerEl);
+            try {
+                new Actions(driver).moveToElement(triggerEl).perform();
+            } catch (Exception e) {
+                throw new GlobalExceptionHandler.FlowExecutionException(
+                        step.getStepOrder(), step.getName(), step.getActionType(),
+                        "TOOLTIP verification failed",
+                        "TOOLTIP verification failed: unable to hover triggeringElement [" + triggerSelector + "]", e);
+            }
+        }
+
+        if (tooltipSelector.isEmpty()) {
+            throw new GlobalExceptionHandler.FlowExecutionException(
+                    step.getStepOrder(), step.getName(), step.getActionType(),
+                    "TOOLTIP verification failed",
+                    "TOOLTIP verification failed: selector is empty.", null);
+        }
+
+        boolean isCustomTooltip = triggerSelector != null && !triggerSelector.isEmpty() && !triggerSelector.equals(tooltipSelector);
+        WebElement tooltipEl;
+        if (isCustomTooltip) {
+            try {
+                tooltipEl = verificationService.findBestElement(driver, tooltipSelector, Duration.ofMillis(waitTime));
+                new WebDriverWait(driver, Duration.ofMillis(Math.max(waitTime, 500)))
+                        .until(ExpectedConditions.visibilityOf(tooltipEl));
+            } catch (Exception e) {
+                throw new GlobalExceptionHandler.FlowExecutionException(
+                        step.getStepOrder(), step.getName(), step.getActionType(),
+                        "TOOLTIP verification failed",
+                        "TOOLTIP verification failed: tooltip element not visible. Selector: " + tooltipSelector, e);
+            }
+        } else {
+            try {
+                tooltipEl = element != null
+                        ? element
+                        : verificationService.findBestElement(driver, tooltipSelector, Duration.ofMillis(waitTime));
+            } catch (Exception e) {
+                throw new GlobalExceptionHandler.FlowExecutionException(
+                        step.getStepOrder(), step.getName(), step.getActionType(),
+                        "TOOLTIP verification failed",
+                        "TOOLTIP verification failed: element not found. Selector: " + tooltipSelector, e);
+            }
+        }
+
+        if (tooltipEl == null) {
+            throw new GlobalExceptionHandler.FlowExecutionException(
+                    step.getStepOrder(), step.getName(), step.getActionType(),
+                    "TOOLTIP verification failed",
+                    "TOOLTIP verification failed: element is null. Selector: " + tooltipSelector, null);
+        }
+
+        String actualTooltip;
+        if (isCustomTooltip) {
+            actualTooltip = readElementText(tooltipEl);
+            if (actualTooltip.isEmpty()) {
+                actualTooltip = readTooltipAttribute(tooltipEl);
+            }
+        } else {
+            actualTooltip = readTooltipAttribute(tooltipEl);
+            if (actualTooltip.isEmpty()) {
+                actualTooltip = readElementText(tooltipEl);
+            }
+        }
+
+        String expectedTitle = expected != null ? expected.trim() : "";
+        logger.info("TOOLTIP verification. Expected: [{}], Actual: [{}]", expectedTitle, actualTooltip);
+
+        if (!actualTooltip.equals(expectedTitle)) {
+            throw new GlobalExceptionHandler.FlowExecutionException(
+                    step.getStepOrder(), step.getName(), step.getActionType(),
+                    "TOOLTIP verification failed",
+                    String.format("TOOLTIP verification failed: expected [%s] but found [%s]. Selector: %s",
+                            expectedTitle, actualTooltip, tooltipSelector), null);
+        }
+        logger.info("TOOLTIP verification passed. Value: [{}]", actualTooltip);
+    }
+
+    private String extractTriggeringSelector(Object triggeringElement) {
+        if (triggeringElement instanceof String s) {
+            return s.trim();
+        }
+        if (triggeringElement instanceof Map<?, ?> map) {
+            Object sel = map.get("selector");
+            if (sel instanceof String s) {
+                return s.trim();
+            }
+        }
+        return null;
+    }
+
+    private String readElementText(WebElement el) {
+        String txt = el.getText();
+        if (txt == null || txt.trim().isEmpty()) {
+            txt = el.getAttribute("innerText");
+        }
+        if (txt == null || txt.trim().isEmpty()) {
+            txt = el.getAttribute("textContent");
+        }
+        return txt != null ? txt.trim() : "";
+    }
+
+    private String readTooltipAttribute(WebElement el) {
+        String[] tooltipAttrs = {"title", "data-original-title", "data-bs-original-title", "data-tooltip", "aria-label"};
+        String found = findFirstNonEmptyAttribute(el, tooltipAttrs);
+        if (!found.isEmpty()) {
+            return found;
+        }
+        try {
+            WebElement parent = el.findElement(By.xpath(".."));
+            if (parent != null) {
+                return findFirstNonEmptyAttribute(parent, tooltipAttrs);
+            }
+        } catch (Exception ignored) {
+            // ignore if parent doesn't exist
+        }
+        return "";
+    }
+
+    private String findFirstNonEmptyAttribute(WebElement el, String[] attrs) {
+        for (String attr : attrs) {
+            String val = el.getAttribute(attr);
+            if (val != null && !val.trim().isEmpty()) {
+                return val.trim();
+            }
+        }
+        return "";
     }
 }
 

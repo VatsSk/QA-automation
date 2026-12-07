@@ -203,18 +203,23 @@ public class FlowExecutionService {
         copy.setSourceTabRef(original.getSourceTabRef());
         copy.setFromTabRef(original.getFromTabRef());
         copy.setToTabRef(original.getToTabRef());
-        copy.setTriggeringElement(original.getTriggeringElement());
         copy.setPageReadyTimeoutMs(original.getPageReadyTimeoutMs());
 
         // Resolve data-bearing fields and dynamic locators
         if (runtimeVars != null && !runtimeVars.isEmpty()) {
             copy.setSelector(flowVariableService.resolveLocator(original.getSelector(), runtimeVars));
+            if (original.getTriggeringElement() instanceof String triggerStr) {
+                copy.setTriggeringElement(flowVariableService.resolveLocator(triggerStr, runtimeVars));
+            } else {
+                copy.setTriggeringElement(original.getTriggeringElement());
+            }
             copy.setValue(flowVariableService.resolveValue(original.getValue(), runtimeVars));
             copy.setExpectedValue(flowVariableService.resolveValue(original.getExpectedValue(), runtimeVars));
             copy.setUrl(flowVariableService.resolveValue(original.getUrl(), runtimeVars));
             copy.setMessage(flowVariableService.resolveValue(original.getMessage(), runtimeVars));
         } else {
             copy.setSelector(original.getSelector());
+            copy.setTriggeringElement(original.getTriggeringElement());
             copy.setValue(original.getValue());
             copy.setExpectedValue(original.getExpectedValue());
             copy.setUrl(original.getUrl());
@@ -242,6 +247,10 @@ public class FlowExecutionService {
             // For NOT_VISIBLE and NOT_EXISTS, a missing element is the expected/correct outcome.
             // Return null immediately so the handler can evaluate and PASS the step.
             VerificationType vType = step.getVerificationType();
+            if (vType == VerificationType.TOOLTIP && hasTriggeringElement(step)) {
+                // Defer locating the tooltip element until after hovering triggeringElement.
+                return null;
+            }
             try {
                 return verificationService.findBestElement(driver, step.getSelector(), Duration.ofMillis(waitTime));
             } catch (Exception ex) {
@@ -278,6 +287,18 @@ public class FlowExecutionService {
         }
 
         return null;
+    }
+
+    private boolean hasTriggeringElement(FlowStep step) {
+        Object trigger = step.getTriggeringElement();
+        if (trigger instanceof String s) {
+            return !s.trim().isEmpty();
+        }
+        if (trigger instanceof Map<?, ?> m) {
+            Object sel = m.get("selector");
+            return sel instanceof String s && !s.trim().isEmpty();
+        }
+        return false;
     }
 
     /**

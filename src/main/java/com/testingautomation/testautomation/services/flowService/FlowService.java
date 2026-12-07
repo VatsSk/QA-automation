@@ -162,6 +162,7 @@ public class FlowService {
         existingStep.setRetryCount(updated.getRetryCount());
         existingStep.setContinueOnFailure(updated.getContinueOnFailure());
         existingStep.setCaptureScreenshot(updated.getCaptureScreenshot());
+        existingStep.setTriggeringElement(updated.getTriggeringElement());
     }
 
     public Flow saveAsDraft(Flow flow) {
@@ -316,6 +317,7 @@ public class FlowService {
         stepClone.setIsComp(step.getIsComp());
         stepClone.setComponentId(step.getComponentId());
         stepClone.setComponentName(step.getComponentName());
+        stepClone.setTriggeringElement(step.getTriggeringElement());
         return stepClone;
     }
 
