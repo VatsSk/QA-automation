@@ -85,6 +85,11 @@ public class FlowService {
             Optional<FlowInfo> flowInfoOpt = flowInfoRepository.findById(flow.getId());
             if (flowInfoOpt.isPresent()) {
                 FlowInfo flowInfo = flowInfoOpt.get();
+                boolean modified = false;
+                if (flow.getVariables() != null) {
+                    flowInfo.setVariables(cloneVariables(flow.getVariables()));
+                    modified = true;
+                }
                 if (flowInfo.getFlowItems() != null && flow.getSteps() != null) {
                     List<FlowStep> standaloneSteps = flow.getSteps().stream()
                             .filter(s -> !Boolean.TRUE.equals(s.getIsComp()))
@@ -107,8 +112,7 @@ public class FlowService {
                             }
                             copyStepProperties(updated, existingStep);
                         }
-                        flowInfo.setUpdatedAt(Instant.now());
-                        flowInfoRepository.save(flowInfo);
+                        modified = true;
                         logger.info("Successfully synced updated standalone steps to FlowInfo for flow: {}", flow.getId());
                     } else if (standaloneSteps.size() < stepItems.size()) {
                         // A standalone step was deleted
@@ -132,10 +136,13 @@ public class FlowService {
                             remainingItems.get(i).setOrder(i + 1);
                         }
                         flowInfo.setFlowItems(remainingItems);
-                        flowInfo.setUpdatedAt(Instant.now());
-                        flowInfoRepository.save(flowInfo);
+                        modified = true;
                         logger.info("Successfully synced deleted step to FlowInfo for flow: {}", flow.getId());
                     }
+                }
+                if (modified) {
+                    flowInfo.setUpdatedAt(Instant.now());
+                    flowInfoRepository.save(flowInfo);
                 }
             }
         } catch (Exception e) {
@@ -235,6 +242,11 @@ public class FlowService {
                     }
                 }
                 cloneInfo.setFlowItems(clonedItems);
+                Map<String, FlowVariableDefinition> sourceVars =
+                        (originalInfo.getVariables() != null && !originalInfo.getVariables().isEmpty())
+                                ? originalInfo.getVariables()
+                                : original.getVariables();
+                cloneInfo.setVariables(cloneVariables(sourceVars));
 
                 // Save FlowInfo first so it generates its own unique ID
                 FlowInfo savedInfo = flowInfoRepository.save(cloneInfo);
@@ -277,23 +289,31 @@ public class FlowService {
         // Deep copy variable definitions
         logger.info("Cloning the flow with variables {}",original.getVariables());
         if (original.getVariables() != null) {
-            Map<String, FlowVariableDefinition> clonedVars = new HashMap<>();
-            for (Map.Entry<String, FlowVariableDefinition> entry : original.getVariables().entrySet()) {
-                FlowVariableDefinition def = entry.getValue();
-                if (def != null) {
-                    clonedVars.put(entry.getKey(), new FlowVariableDefinition(
-                            def.getType(),
-                            def.getLength(),
-                            def.getCharset(),
-                            def.getPrefix(),
-                            def.getSuffix()
-                    ));
-                }
-            }
+            Map<String, FlowVariableDefinition> clonedVars = cloneVariables(original.getVariables());
             logger.info("Cloned variables {}",clonedVars);
             clone.setVariables(clonedVars);
         }
         return flowRepository.save(clone);
+    }
+
+    private Map<String, FlowVariableDefinition> cloneVariables(Map<String, FlowVariableDefinition> source) {
+        Map<String, FlowVariableDefinition> clonedVars = new HashMap<>();
+        if (source == null) {
+            return clonedVars;
+        }
+        for (Map.Entry<String, FlowVariableDefinition> entry : source.entrySet()) {
+            FlowVariableDefinition def = entry.getValue();
+            if (def != null) {
+                clonedVars.put(entry.getKey(), new FlowVariableDefinition(
+                        def.getType(),
+                        def.getLength(),
+                        def.getCharset(),
+                        def.getPrefix(),
+                        def.getSuffix()
+                ));
+            }
+        }
+        return clonedVars;
     }
 
     private FlowStep getFlowStep(FlowStep step) {

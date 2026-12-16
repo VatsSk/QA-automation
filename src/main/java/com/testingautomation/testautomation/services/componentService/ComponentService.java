@@ -7,10 +7,12 @@ import com.testingautomation.testautomation.entities.component.FlowItem;
 import com.testingautomation.testautomation.repositories.flowRepos.ComponentModuleRepository;
 import com.testingautomation.testautomation.repositories.flowRepos.ComponentRepository;
 import com.testingautomation.testautomation.repositories.flowRepos.FlowInfoRepository;
+import com.testingautomation.testautomation.services.flowService.FlowVariableService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.time.Instant;
+import java.util.HashMap;
 import java.util.List;
 
 @Service
@@ -24,6 +26,9 @@ public class ComponentService {
 
     @Autowired
     private FlowInfoRepository flowInfoRepository;
+
+    @Autowired
+    private FlowVariableService flowVariableService;
 
     public List<ComponentModule> getModules(String projectId) {
         return componentModuleRepository.findByProjectId(projectId);
@@ -44,6 +49,10 @@ public class ComponentService {
     }
 
     public Component createComponent(Component component) {
+        if (component.getVariables() == null) {
+            component.setVariables(new HashMap<>());
+        }
+        flowVariableService.validateDefinitions(component.getVariables());
         component.setCreatedAt(Instant.now());
         component.setUpdatedAt(Instant.now());
         if (component.getSteps() != null) {
@@ -62,6 +71,13 @@ public class ComponentService {
         
         if (component.getCompModuleId() != null) {
             existing.setCompModuleId(component.getCompModuleId());
+        }
+
+        if (component.getVariables() == null && existing.getVariables() != null) {
+            existing.setVariables(existing.getVariables());
+        } else {
+            flowVariableService.validateDefinitions(component.getVariables());
+            existing.setVariables(component.getVariables() != null ? component.getVariables() : new HashMap<>());
         }
         
         existing.setUpdatedAt(Instant.now());
@@ -114,6 +130,10 @@ public class ComponentService {
     }
 
     public FlowInfo createFlowInfo(FlowInfo flowInfo) {
+        if (flowInfo.getVariables() == null) {
+            flowInfo.setVariables(new HashMap<>());
+        }
+        flowVariableService.validateDefinitions(flowInfo.getVariables());
         flowInfo.setCreatedAt(Instant.now());
         flowInfo.setUpdatedAt(Instant.now());
         enrichFlowItemsMetadata(flowInfo);
@@ -127,10 +147,17 @@ public class ComponentService {
         if (existing != null) {
             flowInfo.setId(existing.getId());
             flowInfo.setCreatedAt(existing.getCreatedAt());
+            if (flowInfo.getVariables() == null && existing.getVariables() != null) {
+                flowInfo.setVariables(existing.getVariables());
+            }
         } else {
             flowInfo.setId(id);
             flowInfo.setCreatedAt(Instant.now());
         }
+        if (flowInfo.getVariables() == null) {
+            flowInfo.setVariables(new HashMap<>());
+        }
+        flowVariableService.validateDefinitions(flowInfo.getVariables());
         flowInfo.setUpdatedAt(Instant.now());
         enrichFlowItemsMetadata(flowInfo);
         FlowInfo saved = flowInfoRepository.save(flowInfo);

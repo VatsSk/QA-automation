@@ -5,6 +5,7 @@ import com.testingautomation.testautomation.entities.component.FlowInfo;
 import com.testingautomation.testautomation.entities.component.FlowItem;
 import com.testingautomation.testautomation.entities.flow.Flow;
 import com.testingautomation.testautomation.entities.flow.FlowStep;
+import com.testingautomation.testautomation.entities.flow.FlowVariableDefinition;
 import com.testingautomation.testautomation.enums.flow.ActionType;
 import com.testingautomation.testautomation.enums.flow.FlowItemType;
 import com.testingautomation.testautomation.repositories.flowRepos.ComponentRepository;
@@ -15,7 +16,10 @@ import org.springframework.stereotype.Service;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -45,8 +49,12 @@ public class ComponentFlowExecutionService {
         }
         flow.setUpdatedAt(Instant.now());
 
-        List<FlowStep> runtimeSteps = buildRuntimeSteps(flowInfo);
+        Map<String, FlowVariableDefinition> mergedVariables = new LinkedHashMap<>();
+        Map<String, String> lowerToKey = new HashMap<>();
+        List<FlowStep> runtimeSteps = buildRuntimeSteps(flowInfo, mergedVariables, lowerToKey);
+        mergeVariableMap(mergedVariables, lowerToKey, flowInfo.getVariables());
         flow.setSteps(runtimeSteps);
+        flow.setVariables(mergedVariables);
 
         // Save to flows collection
         return flowRepository.save(flow);
@@ -58,7 +66,9 @@ public class ComponentFlowExecutionService {
         flowOrchestratorService.executeFlow(flow, environmentId);
     }
 
-    private List<FlowStep> buildRuntimeSteps(FlowInfo flowInfo) {
+    private List<FlowStep> buildRuntimeSteps(FlowInfo flowInfo,
+                                             Map<String, FlowVariableDefinition> mergedVariables,
+                                             Map<String, String> lowerToKey) {
         List<FlowStep> runtimeSteps = new ArrayList<>();
         if (flowInfo.getFlowItems() == null || flowInfo.getFlowItems().isEmpty()) {
             return runtimeSteps;
@@ -83,26 +93,30 @@ public class ComponentFlowExecutionService {
                 runtimeSteps.add(runtimeStep);
             } else if (item.getType() == FlowItemType.COMPONENT) {
                 Optional<Component> compOpt = componentRepository.findById(item.getComponentId());
-                if (compOpt.isPresent() && compOpt.get().getSteps() != null) {
-                    String prefixName = (item.getComponentName() != null && !item.getComponentName().isBlank())
-                            ? item.getComponentName()
-                            : compOpt.get().getName();
-                    for (FlowStep compStep : compOpt.get().getSteps()) {
-                        FlowStep runtimeStep = cloneStep(compStep);
-                        runtimeStep.setId(UUID.randomUUID().toString());
-                        if (compStep.getActionType() == ActionType.INFO) {
-                            String infoText = (compStep.getDescription() != null && !compStep.getDescription().isBlank())
-                                    ? compStep.getDescription()
-                                    : compStep.getName();
-                            runtimeStep.setDescription(infoText);
-                            runtimeStep.setName(infoText != null && !infoText.isBlank() ? infoText : "Instruction");
-                        } else {
-                            runtimeStep.setName(prefixName + " - " + compStep.getName());
+                if (compOpt.isPresent()) {
+                    Component comp = compOpt.get();
+                    mergeVariableMap(mergedVariables, lowerToKey, comp.getVariables());
+                    if (comp.getSteps() != null) {
+                        String prefixName = (item.getComponentName() != null && !item.getComponentName().isBlank())
+                                ? item.getComponentName()
+                                : comp.getName();
+                        for (FlowStep compStep : comp.getSteps()) {
+                            FlowStep runtimeStep = cloneStep(compStep);
+                            runtimeStep.setId(UUID.randomUUID().toString());
+                            if (compStep.getActionType() == ActionType.INFO) {
+                                String infoText = (compStep.getDescription() != null && !compStep.getDescription().isBlank())
+                                        ? compStep.getDescription()
+                                        : compStep.getName();
+                                runtimeStep.setDescription(infoText);
+                                runtimeStep.setName(infoText != null && !infoText.isBlank() ? infoText : "Instruction");
+                            } else {
+                                runtimeStep.setName(prefixName + " - " + compStep.getName());
+                            }
+                            runtimeStep.setIsComp(true);
+                            runtimeStep.setComponentId(item.getComponentId());
+                            runtimeStep.setComponentName(prefixName);
+                            runtimeSteps.add(runtimeStep);
                         }
-                        runtimeStep.setIsComp(true);
-                        runtimeStep.setComponentId(item.getComponentId());
-                        runtimeStep.setComponentName(prefixName);
-                        runtimeSteps.add(runtimeStep);
                     }
                 }
             }
@@ -115,6 +129,34 @@ public class ComponentFlowExecutionService {
         }
 
         return runtimeSteps;
+    }
+
+    private void mergeVariableMap(Map<String, FlowVariableDefinition> target,
+                                  Map<String, String> lowerToKey,
+                                  Map<String, FlowVariableDefinition> source) {
+        if (source == null || source.isEmpty()) {
+            return;
+        }
+        for (Map.Entry<String, FlowVariableDefinition> entry : source.entrySet()) {
+            if (entry.getKey() == null || entry.getValue() == null) {
+                continue;
+            }
+            String key = entry.getKey().trim();
+            String lower = key.toLowerCase();
+            String existingKey = lowerToKey.get(lower);
+            if (existingKey != null && !existingKey.equals(key)) {
+                target.remove(existingKey);
+            }
+            lowerToKey.put(lower, key);
+            FlowVariableDefinition def = entry.getValue();
+            target.put(key, new FlowVariableDefinition(
+                    def.getType(),
+                    def.getLength(),
+                    def.getCharset(),
+                    def.getPrefix(),
+                    def.getSuffix()
+            ));
+        }
     }
 
     private FlowStep cloneStep(FlowStep original) {

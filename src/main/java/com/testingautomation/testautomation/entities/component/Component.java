@@ -1,7 +1,11 @@
 package com.testingautomation.testautomation.entities.component;
 
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 import com.testingautomation.testautomation.entities.baseEntity.BaseEntity;
 import com.testingautomation.testautomation.entities.flow.FlowStep;
+import com.testingautomation.testautomation.entities.flow.FlowVariableDefinition;
+import com.testingautomation.testautomation.entities.flow.FlowVariablesDeserializer;
 import lombok.ToString;
 import org.springframework.data.mongodb.core.index.CompoundIndex;
 import org.springframework.data.mongodb.core.index.CompoundIndexes;
@@ -10,10 +14,13 @@ import lombok.Getter;
 import lombok.Setter;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 @Getter
 @Setter
+@JsonIgnoreProperties(ignoreUnknown = true)
 @Document(collection = "components")
 @ToString
 @CompoundIndexes({
@@ -27,4 +34,7 @@ public class Component extends BaseEntity {
     private String description;
     
     private List<FlowStep> steps = new ArrayList<>();
+
+    @JsonDeserialize(using = FlowVariablesDeserializer.class)
+    private Map<String, FlowVariableDefinition> variables = new HashMap<>();
 }
